@@ -2,6 +2,14 @@ from django.db import models
 from django.contrib.auth.models import User
 from django.conf import settings
 
+class Task(models.Model):
+    title = models.CharField(max_length=255)
+    status = models.CharField(max_length=50, default="pending")
+    assigned_to = models.ForeignKey(User, on_delete=models.CASCADE)
+
+    def __str__(self):
+        return self.title
+    
 class Post(models.Model):
     content = models.TextField()
     author = models.ForeignKey(User, related_name='posts', on_delete=models.CASCADE)
@@ -50,5 +58,3 @@ class Like(models.Model):
    choices=[('public', 'Public'), ('private', 'Private')],
    default='public'
 )
-
-    

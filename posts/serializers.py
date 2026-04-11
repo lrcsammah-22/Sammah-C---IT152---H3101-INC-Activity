@@ -1,16 +1,33 @@
+import requests
 from rest_framework import serializers
 from django.contrib.auth.models import User
-from .models import Post, Comment, Like
+from .models import Post, Comment, Like, Task
+
+class TaskSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Task
+        fields = ['id', 'title', 'status', 'assigned_to']
 
 
 class UserSerializer(serializers.ModelSerializer):
+    task = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'password']
-    
+        fields = ['id', 'username', 'email', 'password', 'task']
+
     def create(self, validated_data):
         return User.objects.create_user(**validated_data)
 
+    def get_tasks(self, obj):
+        #Call Task Management API for this user
+        try:
+            response = requests.get(f"http://localhost:8000/tasks/?user_id={obj.id}")
+            if response.status_code == 200:
+                return response.json()
+        except Exception:
+                return []
+        return []
 
 class PostSerializer(serializers.ModelSerializer):
     comments = serializers.StringRelatedField(many=True, read_only=True)

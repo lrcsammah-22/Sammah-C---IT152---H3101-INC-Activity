@@ -1,3 +1,7 @@
+from .models import Post, Comment, Like, Task   # ✅ Task included here
+from .serializers import UserSerializer, PostSerializer, CommentSerializer, TaskSerializer
+
+import requests
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -22,6 +26,33 @@ from django.views.decorators.csrf import csrf_exempt
 from .permissions import IsAdminUserCustom
 
 from django.core.cache import cache
+
+TASK_API_BASE = "http://localhost:8001"
+
+def call_task_api(endpoint, method="GET", data=None, token=None):
+    """
+    Helper function to call the Task API.
+    - endpoint: the Task API path (e.g., "/tasks/")
+    - method: HTTP method ("GET", "POST", "PUT", "DELETE")
+    - data: dictionary of data to send (for POST/PUT)
+    - token: JWT token for authentication
+    """
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    url = f"{TASK_API_BASE}{endpoint}"
+
+    if method == "GET":
+        response = requests.get(url, headers=headers)
+    elif method == "POST":
+        response = requests.post(url, json=data, headers=headers)
+    elif method == "PUT":
+        response = requests.put(url, json=data, headers=headers)
+    elif method == "DELETE":
+        response = requests.delete(url, headers=headers)
+    else:
+        raise ValueError("Unsupported HTTP method")
+
+    return response.json()
+
 
 class FeedView(ListAPIView):
     authentication_classes = [TokenAuthentication]
@@ -119,12 +150,30 @@ class PostListCreate(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        posts = Post.objects.all().order_by('-created_at')  # ✅ better sorting
+        posts = Post.objects.all().order_by('-created_at')
         serializer = PostSerializer(posts, many=True)
         return Response(serializer.data)
 
     def post(self, request):
-        serializer = PostSerializer(data=request.data)
+        task_id = request.data.get("task_id")
+        if task_id:
+            try:
+                # Fetch task from Task API
+                task = call_task_api(f"/tasks/?id={task_id}", method="GET")
+                
+                # Make sure task is a dict
+                if isinstance(task, dict):
+                    content = f"Task: {task.get('title', 'Untitled')} (Status: {task.get('status', 'unknown')})"
+                else:
+                    content = f"Task {task_id} shared."
+                
+                data = {"content": content, "privacy": "public"}
+            except Exception as e:
+                return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        else:
+            data = request.data
+
+        serializer = PostSerializer(data=data)
         if serializer.is_valid():
             serializer.save(author=request.user)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -219,6 +268,36 @@ class ProtectedView(APIView):
         return Response({"message": "Authenticated!"})
 
 
+
 # ---------- HOME ---------- #
 def home(request):
     return HttpResponse("Welcome to Connectly API!")
+
+# ---------- TASKS ---------- #
+class TaskListCreate(APIView):
+    def get(self, request):
+        tasks = Task.objects.all()
+        serializer = TaskSerializer(tasks, many=True)
+        return Response(serializer.data)
+
+    def post(self, request):
+        serializer = TaskSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class TaskDetailView(APIView):
+    def get(self, request, pk):
+        task = get_object_or_404(Task, pk=pk)
+        serializer = TaskSerializer(task)
+        return Response(serializer.data)
+
+from django.shortcuts import get_object_or_404
+
+class UserDetailView(APIView):
+    def get(self, request, pk):
+        user = get_object_or_404(User, pk=pk)
+        serializer = UserSerializer(user)
+        return Response(serializer.data)
